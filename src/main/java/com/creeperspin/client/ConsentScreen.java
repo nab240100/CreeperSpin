@@ -1,8 +1,8 @@
-package com.creeperconset.client;
+package com.creeperspin.client;
 
-import com.creeperconset.CreeperConsentMod;
-import com.creeperconset.ConsentResponsePayload;
-import com.creeperconset.RouletteOutcome; 
+import com.creeperspin.CreeperSpinMod;
+import com.creeperspin.ConsentResponsePayload;
+import com.creeperspin.RouletteOutcome; 
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
@@ -26,7 +26,7 @@ import java.util.UUID;
 public class ConsentScreen extends Screen {
 
     private static final Identifier WHEEL_TEXTURE = 
-            Identifier.fromNamespaceAndPath(CreeperConsentMod.MOD_ID, "textures/gui/wheel_base.png");
+            Identifier.fromNamespaceAndPath(CreeperSpinMod.MOD_ID, "textures/gui/wheel_base.png");
     
     private static final Identifier SLIME_TEXTURE = Identifier.withDefaultNamespace("textures/item/slime_ball.png");
     private static final Identifier TNT_TEXTURE = Identifier.withDefaultNamespace("textures/block/tnt_side.png");
@@ -90,12 +90,47 @@ public class ConsentScreen extends Screen {
     private void startSpinning() {
         if (isSpinning) return;
 
-        int winningIndex = random.nextInt(slices.size());
+        // 1. DO THE MATH BEHIND THE SCENES
+        int roll = random.nextInt(100); // Generates a number from 0 to 99
+        RouletteOutcome targetOutcome;
+
+        if (roll < 50) {
+            targetOutcome = RouletteOutcome.EXPLODE;  // 0-49 = 50% chance
+        } else if (roll < 80) {
+            targetOutcome = RouletteOutcome.SPARED;   // 50-79 = 30% chance
+        } else {
+            targetOutcome = RouletteOutcome.TELEPORT; // 80-99 = 20% chance
+        }
+
+        // 2. FIND ALL SLICES ON THE WHEEL THAT MATCH OUR OUTCOME
+        List<Integer> matchingIndices = new ArrayList<>();
+        for (int i = 0; i < slices.size(); i++) {
+            if (slices.get(i).outcome == targetOutcome) {
+                matchingIndices.add(i);
+            }
+        }
+
+        // EDGE CASE: Singleplayer has NO Teleport slices. 
+        // If it rolls Teleport but no players are online, we must fall back to something else!
+        if (matchingIndices.isEmpty()) {
+            CreeperSpinMod.LOGGER.info("Rolled Teleport, but no players are online! Falling back to EXPLODE.");
+            targetOutcome = RouletteOutcome.EXPLODE; // Fallback outcome
+            for (int i = 0; i < slices.size(); i++) {
+                if (slices.get(i).outcome == targetOutcome) {
+                    matchingIndices.add(i);
+                }
+            }
+        }
+
+        // 3. PICK ONE OF THE MATCHING SLICES TO BE THE WINNER
+        // (If there are multiple players, it picks a random player's slice)
+        int winningIndex = matchingIndices.get(random.nextInt(matchingIndices.size()));
         WheelSlice winner = slices.get(winningIndex);
 
         this.chosenOutcome = winner.outcome;
         this.chosenTarget = winner.playerInfo != null ? winner.playerInfo.getProfile().id() : null;
 
+        // 4. ANIMATE THE WHEEL TO LAND EXACTLY ON THAT SLICE
         float degreesPerSlice = 360f / slices.size();
         float offset = degreesPerSlice / 2f; 
         this.targetAngle = (360f * 6) + (360f - (winningIndex * degreesPerSlice) - offset);
@@ -103,7 +138,6 @@ public class ConsentScreen extends Screen {
         this.spinStartTime = System.currentTimeMillis();
         this.isSpinning = true;
     }
-
     @Override
     public void extractRenderState(@NotNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         graphics.fill(0, 0, this.width, this.height, 0xC0101010);
@@ -210,8 +244,8 @@ public class ConsentScreen extends Screen {
         ConsentResponsePayload payload = new ConsentResponsePayload(this.creeperUuid, this.chosenOutcome, this.chosenTarget);
         ClientPlayNetworking.send(payload);
 
-        CreeperConsentMod.LOGGER.info("Roulette landed on: {}", chosenOutcome);
-        CreeperConsentMod.clearClientPendingCreeper(this.creeperUuid);
+        CreeperSpinMod.LOGGER.info("Roulette landed on: {}", chosenOutcome);
+        CreeperSpinMod.clearClientPendingCreeper(this.creeperUuid);
 
         if (this.minecraft != null) {
             this.minecraft.setScreen(null);

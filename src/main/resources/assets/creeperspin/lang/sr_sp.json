@@ -1,0 +1,11 @@
+{
+  "creeperspin.screen.title": "Крипер тражи пристанак",
+  "creeperspin.screen.message": "Крипер те културно пита да ли сме да експлодира",
+  "creeperspin.button.accept": "Ајде бре, рокaј",
+  "creeperspin.button.deny": "Ма бежи бре, данас не",
+  "creeperspin.log.request_sent": "Послат захтев за пристанак играчу %s за крипера %s",
+  "creeperspin.log.consent_granted": "Играч %s је дао дозволу – крипер слободно пуца",
+  "creeperspin.log.consent_denied": "Играч %s је одбио – крипер остао разочаран",
+  "creeperspin.log.creeper_not_found": "Крипер %s више не постоји (вероватно се сам убио од туге)",
+  "creeperspin.log.duplicate_request": "Већ постоји захтев за крипера %s, игнорише се дупликат"
+}

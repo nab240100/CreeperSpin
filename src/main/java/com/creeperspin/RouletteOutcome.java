@@ -1,4 +1,4 @@
-package com.creeperconset;
+package com.creeperspin;
 
 public enum RouletteOutcome {
     SPARED,

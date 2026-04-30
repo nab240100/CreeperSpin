@@ -1,4 +1,4 @@
-package com.creeperconset;
+package com.creeperspin;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -9,7 +9,7 @@ import java.util.UUID;
 
 @SuppressWarnings("all")
 public record ConsentRequestPayload(@NotNull UUID creeperUuid) implements CustomPacketPayload {
-    public static final Type<ConsentRequestPayload> TYPE = new Type<>(CreeperConsentMod.CONSENT_REQUEST_ID);
+    public static final Type<ConsentRequestPayload> TYPE = new Type<>(CreeperSpinMod.CONSENT_REQUEST_ID);
 
     public static final StreamCodec<RegistryFriendlyByteBuf, ConsentRequestPayload> CODEC = StreamCodec.of(
             (buf, value) -> buf.writeUUID(value.creeperUuid()),

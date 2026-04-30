@@ -1,7 +1,5 @@
+package com.creeperspin;
 
-package com.creeperconset;
-
-import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -25,8 +23,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 @SuppressWarnings("all")
-public class CreeperConsentMod implements ModInitializer, ClientModInitializer {
-    public static final String MOD_ID = "creeperconset";
+public class CreeperSpinMod implements ModInitializer { // <-- Fixed Class Name
+    public static final String MOD_ID = "creeperspin";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
     @NotNull
@@ -83,11 +81,7 @@ public class CreeperConsentMod implements ModInitializer, ClientModInitializer {
         });
     }
 
-    @Override
-    public void onInitializeClient() {
-        LOGGER.info("Creeper Roulette Mod initialized (Client)");
-        CreeperConsentModClient.registerClientNetworking();
-    }
+    // (Note: onInitializeClient was removed from here because it belongs in the client file below)
 
     public static void requestConsent(@NotNull Creeper creeper, @NotNull ServerPlayer player) {
         UUID creeperUuid = creeper.getUUID();

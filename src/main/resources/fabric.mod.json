@@ -7,9 +7,7 @@
   "authors": [
     "TheSnoo"
   ],
-  "contributors": [
-    "Sectorfive (Original CreeperConsent framework)"
-  ],
+  
   "license": "MIT",
   "icon": "assets/creeperspin/icon.png",
 "environment": "*",

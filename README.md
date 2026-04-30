@@ -1,5 +1,5 @@
 # CreeperSpin
-
+Get a chance to be spared from a creeper by spinning a wheel!, you can get spared, explode, or send the explosion to a random online player!
 
 
 ## Credits & Acknowledgements

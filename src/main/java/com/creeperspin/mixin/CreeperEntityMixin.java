@@ -1,6 +1,6 @@
-package com.creeperconset.mixin;
+package com.creeperspin.mixin;
 
-import com.creeperconset.CreeperConsentMod;
+import com.creeperspin.CreeperSpinMod;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.server.level.ServerPlayer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -19,7 +19,7 @@ public class CreeperEntityMixin {
         if (!creeper.level().isClientSide()) {
             ServerPlayer nearestPlayer = (ServerPlayer) creeper.level().getNearestPlayer(creeper, 10.0);
             if (nearestPlayer != null) {
-                CreeperConsentMod.requestConsent(creeper, nearestPlayer);
+                CreeperSpinMod.requestConsent(creeper, nearestPlayer);
                 ci.cancel();
             }
         }

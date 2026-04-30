@@ -1,0 +1,11 @@
+{
+  "creeperspin.screen.title": "Запрос согласия крипера",
+  "creeperspin.screen.message": "Крипер просит твоего разрешения взорваться (рядом с тобой)",
+  "creeperspin.button.accept": "Конечно, давай",
+  "creeperspin.button.deny": "Не, не сегодня",
+  "creeperspin.log.request_sent": "Отправлен запрос согласия игроку %s от крипера %s",
+  "creeperspin.log.consent_granted": "Игрок %s дал согласие на взрыв",
+  "creeperspin.log.consent_denied": "Игрок %s отказал криперу",
+  "creeperspin.log.creeper_not_found": "Крипер %s больше не существует",
+  "creeperspin.log.duplicate_request": "Клиент уже обрабатывает крипера %s, повторный запрос проигнорирован"
+}
