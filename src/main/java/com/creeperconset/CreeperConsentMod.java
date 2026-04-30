@@ -1,108 +1,209 @@
-/*
- * Licensed under the Mulan Permissive Software License v2
- * You can use this software according to the terms and conditions of the Mulan PSL v2.
- * You may obtain a copy of Mulan PSL v2 at:
- *     http://license.coscl.org.cn/MulanPSL2
- */
 
 package com.creeperconset;
 
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.api.ModInitializer;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.entity.mob.CreeperEntity;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.util.Identifier;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.level.Level;
+import org.jetbrains.annotations.NotNull;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
+@SuppressWarnings("all")
 public class CreeperConsentMod implements ModInitializer, ClientModInitializer {
     public static final String MOD_ID = "creeperconset";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
-    public static final Identifier CONSENT_REQUEST_ID = Identifier.of(MOD_ID, "consent_request");
-    public static final Identifier CONSENT_RESPONSE_ID = Identifier.of(MOD_ID, "consent_response");
+    @NotNull
+    public static final Identifier CONSENT_REQUEST_ID = Identifier.fromNamespaceAndPath(MOD_ID, "consent_request");
+    @NotNull
+    public static final Identifier CONSENT_RESPONSE_ID = Identifier.fromNamespaceAndPath(MOD_ID, "consent_response");
 
-    private static final Map<UUID, CreeperEntity> awaitingConsent = new ConcurrentHashMap<>();
+    // Tracks multiple creepers assigned to a single player's ongoing roulette
+    private static final Map<UUID, List<Creeper>> pendingCreepersByPlayer = new ConcurrentHashMap<>();
     private static final Set<UUID> requestedCreepers = ConcurrentHashMap.newKeySet();
+    private static final Set<UUID> playersInRoulette = ConcurrentHashMap.newKeySet();
+    
     private static final Set<UUID> clientHandledCreepers = ConcurrentHashMap.newKeySet();
     private static UUID clientPendingCreeperUuid = null;
 
     @Override
     public void onInitialize() {
-        LOGGER.info("Creeper Consent Mod initialized (Server)");
+        LOGGER.info("Creeper Roulette Mod initialized (Server)");
 
-        PayloadTypeRegistry.playC2S().register(ConsentResponsePayload.ID, ConsentResponsePayload.CODEC);
-        PayloadTypeRegistry.playS2C().register(ConsentRequestPayload.ID, ConsentRequestPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ConsentResponsePayload.TYPE, ConsentResponsePayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ConsentRequestPayload.TYPE, ConsentRequestPayload.CODEC);
 
-        ServerPlayNetworking.registerGlobalReceiver(ConsentResponsePayload.ID, (payload, context) -> {
+        ServerPlayNetworking.registerGlobalReceiver(ConsentResponsePayload.TYPE, (payload, context) -> {
             context.server().execute(() -> {
-                handleConsentResponse(payload.creeperUuid(), payload.allowed(), context.player());
+                handleConsentResponse(payload.creeperUuid(), payload.outcome(), payload.targetUuid(), context.player(),
+                        context.server());
             });
+        });
+
+        // 1. Give players invulnerability while the roulette screen is open
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
+            if (entity instanceof ServerPlayer player) {
+                if (playersInRoulette.contains(player.getUUID())) {
+                    return false; // Cancel damage event
+                }
+            }
+            return true;
+        });
+
+        // Ensure creepers don't stay frozen forever if the player forcefully disconnects during the roulette
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            UUID playerUuid = handler.player.getUUID();
+            playersInRoulette.remove(playerUuid);
+            
+            List<Creeper> creepers = pendingCreepersByPlayer.remove(playerUuid);
+            if (creepers != null) {
+                for (Creeper c : creepers) {
+                    requestedCreepers.remove(c.getUUID());
+                    if (!c.isRemoved()) {
+                        c.discard();
+                    }
+                }
+            }
         });
     }
 
     @Override
     public void onInitializeClient() {
-        LOGGER.info("Creeper Consent Mod initialized (Client)");
+        LOGGER.info("Creeper Roulette Mod initialized (Client)");
         CreeperConsentModClient.registerClientNetworking();
     }
 
-    public static void requestConsent(CreeperEntity creeper, ServerPlayerEntity player) {
-        UUID creeperUuid = creeper.getUuid();
+    public static void requestConsent(@NotNull Creeper creeper, @NotNull ServerPlayer player) {
+        UUID creeperUuid = creeper.getUUID();
+        UUID playerUuid = player.getUUID();
 
+        // Check so we don't handle a singular creeper multiple times
         if (!requestedCreepers.add(creeperUuid)) {
             return;
         }
 
-        awaitingConsent.put(creeperUuid, creeper);
+        // Add this creeper to the player's personal queue
+        pendingCreepersByPlayer.computeIfAbsent(playerUuid, k -> new CopyOnWriteArrayList<>()).add(creeper);
 
-        ConsentRequestPayload payload = new ConsentRequestPayload(creeperUuid);
-        ServerPlayNetworking.send(player, payload);
-
-        LOGGER.info("Sent consent request to player {} for creeper {}", player.getName().getString(), creeperUuid);
+        // If this returns true, the player isn't in a roulette currently, so we'll trigger one!
+        if (playersInRoulette.add(playerUuid)) {
+            ConsentRequestPayload payload = new ConsentRequestPayload(creeperUuid);
+            ServerPlayNetworking.send(player, payload);
+            LOGGER.info("Sent roulette request to player {} for creeper {}", player.getName().getString(), creeperUuid);
+        } else {
+            // Screen is already open, the creeper was just added to their queue to wait in the background.
+            LOGGER.info("Player {} is already in roulette, added creeper {} to their queue", player.getName().getString(), creeperUuid);
+        }
     }
 
-    private static void handleConsentResponse(UUID creeperUuid, boolean allowed, ServerPlayerEntity player) {
-        CreeperEntity creeper = awaitingConsent.remove(creeperUuid);
-        requestedCreepers.remove(creeperUuid);
+    private static void handleConsentResponse(UUID creeperUuid, RouletteOutcome outcome, UUID targetUuid, ServerPlayer player, MinecraftServer server) {
+        UUID playerUuid = player.getUUID();
+        playersInRoulette.remove(playerUuid); // Remove Invincibility
 
-        if (creeper == null || creeper.isRemoved()) {
-            LOGGER.warn("Creeper {} no longer exists", creeperUuid);
+        // Pull the entire list of creepers that have crowded around the player
+        List<Creeper> creepers = pendingCreepersByPlayer.remove(playerUuid);
+        if (creepers == null || creepers.isEmpty()) {
             return;
         }
 
-        if (allowed) {
-            LOGGER.info("Player {} granted consent for explosion", player.getName().getString());
-            creeper.getEntityWorld().createExplosion(
-                    creeper,
-                    creeper.getX(),
-                    creeper.getY(),
-                    creeper.getZ(),
-                    3.0f,
-                    net.minecraft.world.World.ExplosionSourceType.MOB
-            );
-        } else {
-            LOGGER.info("Player {} denied consent", player.getName().getString());
-        }
+        LOGGER.info("Player {}'s roulette landed on: {}", player.getName().getString(), outcome.name());
 
-        creeper.discard();
+        switch (outcome) {
+            case SPARED -> {
+                LOGGER.info("Outcome: SPARED. All {} creepers discarded.", creepers.size());
+                for (Creeper c : creepers) {
+                    requestedCreepers.remove(c.getUUID());
+                    if (!c.isRemoved()) c.discard(); // Make all of them disappear
+                }
+            }
+            case EXPLODE -> {
+                LOGGER.info("Outcome: EXPLODE. All {} creepers detonating.", creepers.size());
+                for (Creeper c : creepers) {
+                    requestedCreepers.remove(c.getUUID());
+                    if (!c.isRemoved()) {
+                        c.level().explode(
+                                c,
+                                c.getX(),
+                                c.getY(),
+                                c.getZ(),
+                                3.0f,
+                                Level.ExplosionInteraction.MOB
+                        );
+                        c.discard();
+                    }
+                }
+            }
+            case TELEPORT -> {
+                if (targetUuid != null) {
+                    ServerPlayer victim = server.getPlayerList().getPlayer(targetUuid);
+                    boolean first = true;
+                    
+                    for (Creeper c : creepers) {
+                        requestedCreepers.remove(c.getUUID());
+                        if (c.isRemoved()) continue;
+                        
+                        // Teleport the FIRST creeper in the queue and then explode it.
+                        if (first && victim != null && victim.level().equals(c.level())) {
+                            LOGGER.info("Outcome: TELEPORT. Victim: {}", victim.getName().getString());
+                            c.teleportTo(victim.getX(), victim.getY(), victim.getZ());
+                            c.level().explode(
+                                    c,
+                                    victim.getX(),
+                                    victim.getY(),
+                                    victim.getZ(),
+                                    3.0f,
+                                    Level.ExplosionInteraction.MOB
+                            );
+                            first = false;
+                        } else if (first) {
+                            LOGGER.info("Victim disconnected or changed dimensions! Defaulting to EXPLODE at original location.");
+                            c.level().explode(
+                                    c,
+                                    c.getX(),
+                                    c.getY(),
+                                    c.getZ(),
+                                    3.0f,
+                                    Level.ExplosionInteraction.MOB
+                            );
+                            first = false;
+                        }
+                        
+                        // All creepers call discard().
+                        // The first vanished into an explosion above, and any excess creepers quietly vanish (disappear)!
+                        c.discard();
+                    }
+                } else {
+                    LOGGER.warn("Teleport outcome received but no target UUID provided! Discarding all.");
+                    for (Creeper c : creepers) {
+                        requestedCreepers.remove(c.getUUID());
+                        if (!c.isRemoved()) c.discard();
+                    }
+                }
+            }
+        }
     }
 
     public static boolean setClientPendingCreeper(UUID creeperUuid) {
         if (!clientHandledCreepers.add(creeperUuid)) {
-            LOGGER.info("Client already handling creeper {}, ignoring duplicate request", creeperUuid);
             return false;
         }
-
         clientPendingCreeperUuid = creeperUuid;
-        LOGGER.info("Client received consent request for creeper {}", creeperUuid);
         return true;
     }
 

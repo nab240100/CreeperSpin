@@ -1,31 +1,46 @@
-/*
- * Licensed under the Mulan Permissive Software License v2
- * You can use this software according to the terms and conditions of the Mulan PSL v2.
- * You may obtain a copy of Mulan PSL v2 at:
- *     http://license.coscl.org.cn/MulanPSL2
- */
-
 package com.creeperconset;
 
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.UUID;
 
-public record ConsentResponsePayload(UUID creeperUuid, boolean allowed) implements CustomPayload {
-    public static final Id<ConsentResponsePayload> ID = new Id<>(CreeperConsentMod.CONSENT_RESPONSE_ID);
+@SuppressWarnings("all")
+public record ConsentResponsePayload(
+        @NotNull UUID creeperUuid, 
+        @NotNull RouletteOutcome outcome, 
+        @Nullable UUID targetUuid
+) implements CustomPacketPayload {
+    
+    public static final Type<ConsentResponsePayload> TYPE = new Type<>(CreeperConsentMod.CONSENT_RESPONSE_ID);
 
-    public static final PacketCodec<RegistryByteBuf, ConsentResponsePayload> CODEC = PacketCodec.of(
-            (value, buf) -> {
-                buf.writeUuid(value.creeperUuid);
-                buf.writeBoolean(value.allowed);
+    public static final StreamCodec<RegistryFriendlyByteBuf, ConsentResponsePayload> CODEC = StreamCodec.of(
+            (buf, value) -> {
+                buf.writeUUID(value.creeperUuid());
+                buf.writeEnum(value.outcome());
+                
+                // Write true if there is a target UUID, followed by the UUID itself
+                buf.writeBoolean(value.targetUuid() != null);
+                if (value.targetUuid() != null) {
+                    buf.writeUUID(value.targetUuid());
+                }
             },
-            buf -> new ConsentResponsePayload(buf.readUuid(), buf.readBoolean())
+            buf -> {
+                UUID creeperUuid = buf.readUUID();
+                RouletteOutcome outcome = buf.readEnum(RouletteOutcome.class);
+                
+                // Read the boolean. If true, read the UUID, otherwise null.
+                UUID targetUuid = buf.readBoolean() ? buf.readUUID() : null;
+                
+                return new ConsentResponsePayload(creeperUuid, outcome, targetUuid);
+            }
     );
 
     @Override
-    public Id<? extends CustomPayload> getId() {
-        return ID;
+    public @NotNull Type<? extends CustomPacketPayload> type() {
+        return TYPE;
     }
 }
